@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Movie Night – Watch Together</title>
+<style>
+  :root{
+    --bg:#0e1015; --card:#171a22; --line:#262b38; --text:#e8eaf0; --muted:#8d94a6;
+    --accent:#ff8a1f; --accent-2:#ffb35c; --ok:#3ecf8e; --bad:#ff5d5d;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px}
+  header h1{margin:0;font-size:18px;letter-spacing:.3px}
+  header .dot{width:10px;height:10px;border-radius:50%;background:var(--muted)}
+  header .dot.on{background:var(--ok)}
+  header span.s{color:var(--muted);font-size:13px;margin-left:auto}
+  main{max-width:1200px;margin:0 auto;padding:20px;display:grid;gap:20px}
+  .grid{display:grid;gap:20px;grid-template-columns:1fr 1fr}
+  @media(max-width:820px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+  .card h2{margin:0 0 4px;font-size:16px}
+  .card p.h{margin:0 0 14px;color:var(--muted);font-size:13px}
+  label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+  select,input[type=text]{width:100%;background:#0f121a;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font:inherit}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  button{background:var(--accent);color:#1a1000;border:0;border-radius:9px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer}
+  button:hover{background:var(--accent-2)}
+  button.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+  button.ghost:hover{background:#1f2430}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  .code{display:flex;gap:8px;align-items:center;margin-top:14px;padding:10px 12px;background:#0f121a;border:1px dashed var(--line);border-radius:10px}
+  .code b{font-size:20px;letter-spacing:3px;color:var(--accent-2)}
+  .code small{color:var(--muted);margin-left:auto}
+  .stage{position:relative;background:#000;border-radius:14px;overflow:hidden;border:1px solid var(--line);aspect-ratio:16/9}
+  .stage video{width:100%;height:100%;object-fit:contain;background:#000;display:block}
+  .overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--muted);text-align:center;padding:20px;background:rgba(0,0,0,.55)}
+  .overlay.hide{display:none}
+  .stats{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:10px;font-variant-numeric:tabular-nums}
+  .stats b{color:var(--text);font-weight:600}
+  .tip{font-size:13px;color:var(--muted)}
+  .tip li{margin:4px 0}
+  .tip code{background:#0f121a;padding:1px 5px;border-radius:4px;color:var(--text)}
+  #chatlog{height:150px;overflow:auto;background:#0f121a;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px}
+  #chatlog div{margin:2px 0}
+  #chatlog i{color:var(--accent-2);font-style:normal;font-weight:600}
+  .chatin{display:flex;gap:8px;margin-top:8px}
+  .msg{font-size:13px;min-height:18px;margin-top:10px}
+  .msg.err{color:var(--bad)} .msg.ok{color:var(--ok)}
+  .voice{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end}
+  .voice .f{min-width:150px;flex:1}
+  .voice input[type=range]{width:100%;accent-color:var(--accent)}
+  .meter{height:10px;background:#0f121a;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-top:8px}
+  .meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .08s}
+  button.talk.live{background:var(--ok);color:#06210f;border-color:var(--ok)}
+</style>
+</head>
+<body>
+<header>
+  <div class="dot" id="dot"></div>
+  <h1>🎬 Movie Night</h1>
+  <span class="s" id="status">Not connected</span>
+</header>
+
+<main>
+  <div class="grid" id="setup">
+    <section class="card">
+      <h2>Host – share your VLC</h2>
+      <p class="h">Start the movie in VLC, then share your screen with system audio.</p>
+
+      <div class="row">
+        <div>
+          <label for="res">Resolution</label>
+          <select id="res">
+            <option value="3840x2160">4K (3840×2160)</option>
+            <option value="1920x1080" selected>1080p (1920×1080)</option>
+            <option value="1280x720">720p (1280×720)</option>
+          </select>
+        </div>
+        <div>
+          <label for="fps">Frame rate</label>
+          <select id="fps">
+            <option value="60">60 fps</option>
+            <option value="30" selected>30 fps</option>
+            <option value="24">24 fps (film)</option>
+          </select>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="br">Max video bitrate</label>
+          <select id="br">
+            <option value="40000">40 Mbps (LAN / very fast)</option>
+            <option value="20000">20 Mbps (best)</option>
+            <option value="12000" selected>12 Mbps (high)</option>
+            <option value="6000">6 Mbps (balanced)</option>
+            <option value="3000">3 Mbps (slow internet)</option>
+          </select>
+        </div>
+        <div>
+          <label for="mode">Priority</label>
+          <select id="mode">
+            <option value="detail" selected>Sharpest picture</option>
+            <option value="motion">Smoothest motion</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="btns">
+        <button id="startBtn">Start sharing</button>
+        <button id="stopBtn" class="ghost" disabled>Stop</button>
+      </div>
+
+      <div class="code" id="codeBox" hidden>
+        <span>Room code</span><b id="roomCode">------</b>
+        <button class="ghost" id="copyLink" style="padding:6px 10px;margin-left:auto">Copy invite link</button>
+      </div>
+      <div class="msg" id="hostMsg"></div>
+
+      <ul class="tip">
+        <li>Use <b>Chrome</b> or <b>Edge</b> on Windows. When the picker opens, choose <b>Entire Screen</b> and tick <b>“Also share system audio”</b>.</li>
+        <li>Put VLC in fullscreen so the capture is just the movie.</li>
+        <li>Wired internet on the host helps a lot. 1080p needs roughly 10–15 Mbps upload.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>Viewer – join a room</h2>
+      <p class="h">Open the invite link, or type the code you were given.</p>
+      <label for="joinCode">Room code</label>
+      <input type="text" id="joinCode" placeholder="e.g. K7Q2XM" maxlength="12" autocomplete="off">
+      <label for="nick">Your name</label>
+      <input type="text" id="nick" placeholder="Optional" maxlength="20">
+      <div class="btns">
+        <button id="joinBtn">Join</button>
+        <button id="leaveBtn" class="ghost" disabled>Leave</button>
+      </div>
+      <div class="msg" id="joinMsg"></div>
+      <ul class="tip">
+        <li>Click the video once to start playback with sound (browsers block autoplay).</li>
+        <li>Viewers don’t need to install anything.</li>
+      </ul>
+    </section>
+  </div>
+
+  <section>
+    <div class="stage" id="stage">
+      <video id="video" playsinline autoplay></video>
+      <div class="overlay" id="overlay"><div style="font-size:34px">🍿</div><div id="overlayText">Nothing playing yet</div></div>
+    </div>
+    <div class="stats" id="stats">
+      <span>Resolution <b id="sRes">–</b></span>
+      <span>FPS <b id="sFps">–</b></span>
+      <span>Bitrate <b id="sBr">–</b></span>
+      <span>Codec <b id="sCodec">–</b></span>
+      <span>Latency <b id="sRtt">–</b></span>
+      <span style="margin-left:auto"><button class="ghost" id="fsBtn" style="padding:4px 10px">Fullscreen</button></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Voice chat</h2>
+    <p class="h">Everyone who joins voice hears everyone else. Use headphones so the movie doesn’t leak into your mic.</p>
+    <div class="voice">
+      <div class="btns" style="margin:0">
+        <button id="vJoin">Join voice</button>
+        <button id="vMute" class="ghost" disabled>Mute</button>
+        <button id="vTalk" class="ghost talk" hidden>Hold to talk (V)</button>
+      </div>
+      <div class="f"><label for="vMode">Mic mode</label>
+        <select id="vMode"><option value="open">Open mic</option><option value="ptt">Push-to-talk (hold V)</option></select></div>
+      <div class="f"><label for="vVol">Voice volume</label>
+        <input type="range" id="vVol" min="0" max="100" value="100"></div>
+      <div class="f"><label>Mic level</label><div class="meter"><i id="vMeter"></i></div></div>
+    </div>
+    <audio id="voiceEl" autoplay></audio>
+    <div class="msg" id="vMsg"></div>
+  </section>
+
+  <section class="card">
+    <h2>Chat</h2>
+    <div id="chatlog"></div>
+    <div class="chatin">
+      <input type="text" id="chatText" placeholder="Say something…" autocomplete="off">
+      <button id="chatSend">Send</button>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const video = $('video'), overlay = $('overlay'), overlayText = $('overlayText');
+  const PREFIX = 'wtmovie-';
+  let role = null;              // 'host' | 'viewer'
+  let peer = null;
+  let localStream = null;
+  let viewers = new Map();      // host: peerId -> { conn, call }
+  let hostConn = null;          // viewer: data connection to host
+  let hostCall = null;          // viewer: incoming media call
+  let statsTimer = null, lastBytes = 0, lastTs = 0;
+
+  /* ---------- helpers ---------- */
+  function setStatus(text, on) { $('status').textContent = text; $('dot').classList.toggle('on', !!on); }
+  function msg(el, text, kind) { el.textContent = text || ''; el.className = 'msg ' + (kind || ''); }
+  function setOverlay(text) { overlay.classList.toggle('hide', !text); if (text) overlayText.textContent = text; }
+  function randCode() {
+    const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    let s = ''; for (let i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)];
+    return s;
+  }
+  function chatLine(name, text) {
+    const d = document.createElement('div');
+    const i = document.createElement('i'); i.textContent = name + ': ';
+    d.appendChild(i); d.appendChild(document.createTextNode(text));
+    $('chatlog').appendChild(d); $('chatlog').scrollTop = 1e9;
+  }
+
+  /* ---------- SDP tuning: stereo high-bitrate Opus + video bandwidth ---------- */
+  function tuneSdp(sdp, kbps) {
+    const m = sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/);
+    if (m) {
+      const pt = m[1];
+      const re = new RegExp('a=fmtp:' + pt + ' ([^\\r\\n]*)');
+      const extra = 'stereo=1;sprop-stereo=1;maxaveragebitrate=510000;usedtx=0;useinbandfec=1;cbr=1';
+      if (re.test(sdp)) {
+        sdp = sdp.replace(re, (all, params) => {
+          const keep = params.split(';').filter(p => !/^(stereo|sprop-stereo|maxaveragebitrate|usedtx|useinbandfec|cbr)=/.test(p));
+          return 'a=fmtp:' + pt + ' ' + keep.concat(extra.split(';')).join(';');
+        });
+      } else {
+        sdp = sdp.replace(new RegExp('(a=rtpmap:' + pt + ' opus/48000/2\\r\\n)'), '$1a=fmtp:' + pt + ' ' + extra + '\r\n');
+      }
+    }
+    sdp = sdp.replace(/(m=video[^\r\n]*\r\nc=[^\r\n]*\r\n)(b=AS:[^\r\n]*\r\n)?/, '$1b=AS:' + kbps + '\r\n');
+    return sdp;
+  }
+
+  function preferCodecs(pc) {
+    try {
+      const caps = RTCRtpSender.getCapabilities('video');
+      if (!caps) return;
+      const rank = c => {
+        const t = c.mimeType.toLowerCase();
+        if (t === 'video/vp9') return 0;
+        if (t === 'video/h264') return 1;
+        if (t === 'video/vp8') return 2;
+        if (t === 'video/av1') return 3;
+        return 9;
+      };
+      const sorted = caps.codecs.slice().sort((a, b) => rank(a) - rank(b));
+      pc.getTransceivers().forEach(t => {
+        if (t.sender && t.sender.track && t.sender.track.kind === 'video' && t.setCodecPreferences) t.setCodecPreferences(sorted);
+      });
+    } catch (e) { console.warn('codec prefs', e); }
+  }
+
+  async function tuneSenders(pc, kbps, fps) {
+    for (const sender of pc.getSenders()) {
+      if (!sender.track) continue;
+      try {
+        const p = sender.getParameters();
+        if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+        if (sender.track.kind === 'video') {
+          p.encodings[0].maxBitrate = kbps * 1000;
+          p.encodings[0].maxFramerate = fps;
+          p.encodings[0].scaleResolutionDownBy = 1;
+          p.encodings[0].networkPriority = 'high';
+          p.encodings[0].priority = 'high';
+          p.degradationPreference = $('mode').value === 'detail' ? 'maintain-resolution' : 'maintain-framerate';
+        } else {
+          p.encodings[0].maxBitrate = 510000;
+          p.encodings[0].networkPriority = 'high';
+        }
+        await sender.setParameters(p);
+      } catch (e) { console.warn('setParameters', e); }
+    }
+  }
+
+  /* ---------- PeerJS ---------- */
+  function makePeer(id) {
+    return new Promise((resolve, reject) => {
+      const p = new Peer(id, { debug: 1 });
+      p.on('open', () => resolve(p));
+      p.on('error', err => reject(err));
+    });
+  }
+
+  /* ---------- HOST ---------- */
+  async function startHost() {
+    if (role) return;
+    msg($('hostMsg'), '');
+    ensureCtx();
+    const [w, h] = $('res').value.split('x').map(Number);
+    const fps = +$('fps').value;
+    try {
+      localStream = await navigator.mediaDevices.getDisplayMedia({
+        video: { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps, max: fps } },
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2, sampleRate: 48000, suppressLocalAudioPlayback: true },
+        systemAudio: 'include'
+      });
+    } catch (e) {
+      msg($('hostMsg'), 'Screen share was cancelled or blocked.', 'err');
+      return;
+    }
+    const vt = localStream.getVideoTracks()[0];
+    try { vt.contentHint = $('mode').value; } catch (e) {}
+    vt.addEventListener('ended', stopHost);
+    const hasAudio = localStream.getAudioTracks().length > 0;
+    if (!hasAudio) msg($('hostMsg'), 'No audio is being shared. Stop, share again, and tick “Also share system audio” (Entire Screen or a browser tab).', 'err');
+
+    let code, tries = 0;
+    while (true) {
+      code = randCode();
+      try { peer = await makePeer(PREFIX + code); break; }
+      catch (e) { if (e.type !== 'unavailable-id' || ++tries > 5) { msg($('hostMsg'), 'Could not reach the connection server. Try again.', 'err'); cleanupHost(); return; } }
+    }
+    role = 'host';
+    $('roomCode').textContent = code;
+    $('codeBox').hidden = false;
+    $('startBtn').disabled = true; $('stopBtn').disabled = false; $('joinBtn').disabled = true;
+    if (hasAudio) msg($('hostMsg'), 'Live. Send the invite link to your friends.', 'ok');
+    setStatus('Hosting · 0 viewers', true);
+
+    video.srcObject = localStream; video.muted = true; video.play().catch(() => {});
+    setOverlay('');
+    startStats(null);
+
+    peer.on('call', call => {
+      const id = call.peer;
+      const old = voiceCalls.get(id);
+      if (old) { try { old.close(); } catch (e) {} }
+      voiceCalls.set(id, call);
+      call.answer(getOut(id).stream);
+      call.on('stream', st => addVoiceSrc(id, st));
+      call.on('close', () => { if (voiceCalls.get(id) === call) removeVoice(id); });
+    });
+
+    peer.on('connection', conn => {
+      conn.on('open', () => {
+        viewers.set(conn.peer, { conn, call: null });
+        callViewer(conn.peer);
+        updateViewerCount();
+        conn.send({ t: 'chat', name: 'Host', text: 'Welcome! Enjoy the movie 🍿' });
+      });
+      conn.on('data', d => {
+        if (d && d.t === 'chat') {
+          chatLine(d.name, d.text);
+          viewers.forEach(v => { if (v.conn !== conn && v.conn.open) v.conn.send(d); });
+        }
+      });
+      conn.on('close', () => dropViewer(conn.peer));
+      conn.on('error', () => dropViewer(conn.peer));
+    });
+    peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) {} });
+  }
+
+  function callViewer(id) {
+    const v = viewers.get(id);
+    if (!v || !localStream) return;
+    const kbps = +$('br').value, fps = +$('fps').value;
+    const call = peer.call(id, localStream, { sdpTransform: sdp => tuneSdp(sdp, kbps) });
+    v.call = call;
+    preferCodecs(call.peerConnection);
+    call.peerConnection.addEventListener('connectionstatechange', () => {
+      if (call.peerConnection.connectionState === 'connected') tuneSenders(call.peerConnection, kbps, fps);
+    });
+    call.on('close', () => {});
+  }
+
+  function dropViewer(id) {
+    const v = viewers.get(id);
+    if (!v) return;
+    try { v.call && v.call.close(); } catch (e) {}
+    removeVoice(id);
+    viewers.delete(id);
+    updateViewerCount();
+  }
+  function updateViewerCount() {
+    const n = viewers.size;
+    setStatus('Hosting · ' + n + ' viewer' + (n === 1 ? '' : 's'), true);
+  }
+
+  function cleanupHost() {
+    teardownVoice();
+    if (localStream) localStream.getTracks().forEach(t => t.stop());
+    localStream = null;
+    viewers.forEach(v => { try { v.conn.close(); v.call && v.call.close(); } catch (e) {} });
+    viewers.clear();
+    if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+    role = null;
+    stopStats();
+    video.srcObject = null;
+    setOverlay('Nothing playing yet');
+    $('codeBox').hidden = true;
+    $('startBtn').disabled = false; $('stopBtn').disabled = true; $('joinBtn').disabled = false;
+    setStatus('Not connected', false);
+  }
+  function stopHost() { if (role === 'host') { msg($('hostMsg'), 'Sharing stopped.'); } cleanupHost(); }
+
+  /* ---------- VIEWER ---------- */
+  async function joinRoom() {
+    if (role) return;
+    const code = $('joinCode').value.trim().toUpperCase();
+    if (!code) { msg($('joinMsg'), 'Enter the room code first.', 'err'); return; }
+    msg($('joinMsg'), 'Connecting…');
+    $('joinBtn').disabled = true;
+    try { peer = await makePeer(); }
+    catch (e) { msg($('joinMsg'), 'Could not reach the connection server.', 'err'); $('joinBtn').disabled = false; return; }
+    role = 'viewer';
+
+    peer.on('call', call => {
+      hostCall = call;
+      call.answer();
+      const pc = call.peerConnection;
+      pc.getReceivers().forEach(r => { try { r.jitterBufferTarget = 400; } catch (e) {} try { r.playoutDelayHint = 0.4; } catch (e) {} });
+      call.on('stream', stream => {
+        video.srcObject = stream; video.muted = false;
+        video.play().then(() => setOverlay('')).catch(() => setOverlay('Click here to start the movie with sound'));
+        pc.getReceivers().forEach(r => { try { r.jitterBufferTarget = 400; } catch (e) {} });
+        setStatus('Watching', true);
+        startStats(pc);
+      });
+      call.on('close', () => { setOverlay('Host stopped sharing'); stopStats(); });
+    });
+
+    hostPeerId = PREFIX + code;
+    hostConn = peer.connect(hostPeerId, { reliable: true });
+    let opened = false;
+    const fail = setTimeout(() => {
+      if (!opened) { msg($('joinMsg'), 'Room not found. Check the code and that the host has started sharing.', 'err'); leaveRoom(true); }
+    }, 10000);
+    hostConn.on('open', () => {
+      opened = true; clearTimeout(fail);
+      msg($('joinMsg'), 'Connected. Waiting for the video…', 'ok');
+      $('leaveBtn').disabled = false; $('startBtn').disabled = true;
+      setStatus('Connected', true);
+      setOverlay('Waiting for the host’s video…');
+    });
+    hostConn.on('data', d => { if (d && d.t === 'chat') chatLine(d.name, d.text); });
+    hostConn.on('close', () => { msg($('joinMsg'), 'The host left the room.', 'err'); leaveRoom(true); });
+  }
+
+  function leaveRoom(keepMsg) {
+    teardownVoice();
+    try { hostCall && hostCall.close(); } catch (e) {}
+    try { hostConn && hostConn.close(); } catch (e) {}
+    if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+    hostCall = hostConn = null;
+    role = null;
+    stopStats();
+    video.srcObject = null;
+    setOverlay('Nothing playing yet');
+    $('joinBtn').disabled = false; $('leaveBtn').disabled = true; $('startBtn').disabled = false;
+    setStatus('Not connected', false);
+    if (keepMsg !== true) msg($('joinMsg'), '');
+  }
+
+  /* ---------- voice chat ---------- */
+  // Host acts as a mixer: every voice source is routed to every listener except itself (mix-minus),
+  // so nobody hears their own voice back.
+  let ctx = null, monGain = null, hostPeerId = null;
+  let micStream = null, micMuted = false, pttDown = false, myVoiceCall = null;
+  let meterRaf = 0, meterNodes = null;
+  const voiceSrcs = new Map(), voiceOuts = new Map(), voiceKeep = new Map(), voiceCalls = new Map();
+  const voiceEl = $('voiceEl');
+
+  function ensureCtx() {
+    if (!ctx) {
+      ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+      monGain = ctx.createGain();
+      monGain.gain.value = $('vVol').value / 100;
+      monGain.connect(ctx.destination);
+    }
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    return ctx;
+  }
+  function rewire() {
+    voiceSrcs.forEach((node, sid) => voiceOuts.forEach((out, oid) => {
+      if (sid !== oid) { try { node.connect(out); } catch (e) {} }
+    }));
+  }
+  function getOut(id) {
+    ensureCtx();
+    let o = voiceOuts.get(id);
+    if (!o) { o = ctx.createMediaStreamDestination(); voiceOuts.set(id, o); rewire(); }
+    return o;
+  }
+  function addVoiceSrc(id, stream) {
+    ensureCtx();
+    // Chrome only delivers remote WebRTC audio to WebAudio if the stream is also attached to a media element
+    const a = new Audio(); a.srcObject = stream; a.muted = true; a.play().catch(() => {});
+    voiceKeep.set(id, a);
+    const node = ctx.createMediaStreamSource(stream);
+    node.connect(monGain);                 // host hears the viewer
+    voiceSrcs.set(id, node);
+    rewire();                              // other viewers hear them too
+  }
+  function removeVoice(id) {
+    const node = voiceSrcs.get(id);
+    if (node) { try { node.disconnect(); } catch (e) {} voiceSrcs.delete(id); }
+    const out = voiceOuts.get(id);
+    if (out) { voiceSrcs.forEach(n => { try { n.disconnect(out); } catch (e) {} }); voiceOuts.delete(id); }
+    const a = voiceKeep.get(id); if (a) { a.srcObject = null; voiceKeep.delete(id); }
+    const c = voiceCalls.get(id); if (c) { voiceCalls.delete(id); try { c.close(); } catch (e) {} }
+  }
+
+  function applyMic() {
+    if (!micStream) return;
+    const live = !micMuted && ($('vMode').value === 'open' || pttDown);
+    micStream.getAudioTracks().forEach(t => t.enabled = live);
+    $('vTalk').classList.toggle('live', pttDown && !micMuted);
+    $('vMute').textContent = micMuted ? 'Unmute' : 'Mute';
+  }
+  function voiceUi(on) {
+    $('vJoin').textContent = on ? 'Leave voice' : 'Join voice';
+    $('vMute').disabled = !on;
+    $('vTalk').hidden = !(on && $('vMode').value === 'ptt');
+    if (!on) { $('vMute').textContent = 'Mute'; $('vTalk').classList.remove('live'); }
+  }
+
+  async function joinVoice() {
+    if (micStream) return;
+    if (!role) { msg($('vMsg'), 'Start sharing (host) or join a room (viewer) first.', 'err'); return; }
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
+      });
+    } catch (e) { msg($('vMsg'), 'Microphone access was blocked or no mic was found.', 'err'); return; }
+    ensureCtx();
+    micMuted = false; pttDown = false;
+    if (role === 'host') {
+      voiceSrcs.set('host', ctx.createMediaStreamSource(micStream));
+      rewire();
+    } else {
+      myVoiceCall = peer.call(hostPeerId, micStream, { metadata: { kind: 'voice' } });
+      myVoiceCall.on('stream', st => { voiceEl.srcObject = st; voiceEl.volume = $('vVol').value / 100; voiceEl.play().catch(() => {}); });
+      myVoiceCall.on('close', () => { if (micStream) leaveVoice(); });
+    }
+    startMeter(); applyMic(); voiceUi(true);
+    msg($('vMsg'), 'Voice is on. Headphones recommended.', 'ok');
+  }
+  function leaveVoice() {
+    stopMeter();
+    if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+    if (voiceSrcs.has('host')) removeVoice('host');
+    if (myVoiceCall) { const c = myVoiceCall; myVoiceCall = null; try { c.close(); } catch (e) {} }
+    voiceEl.srcObject = null;
+    voiceUi(false);
+    msg($('vMsg'), '');
+  }
+  function teardownVoice() {
+    leaveVoice();
+    Array.from(new Set([...voiceSrcs.keys(), ...voiceOuts.keys(), ...voiceCalls.keys()])).forEach(removeVoice);
+    if (ctx) { try { ctx.close(); } catch (e) {} ctx = null; monGain = null; }
+  }
+
+  function startMeter() {
+    const an = ctx.createAnalyser(); an.fftSize = 512;
+    const src = ctx.createMediaStreamSource(micStream); src.connect(an);
+    meterNodes = { an, src };
+    const buf = new Uint8Array(an.fftSize);
+    const tick = () => {
+      an.getByteTimeDomainData(buf);
+      let peak = 0; for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i] - 128));
+      $('vMeter').style.width = Math.min(100, peak / 128 * 220) + '%';
+      meterRaf = requestAnimationFrame(tick);
+    };
+    tick();
+  }
+  function stopMeter() {
+    cancelAnimationFrame(meterRaf);
+    if (meterNodes) { try { meterNodes.src.disconnect(); } catch (e) {} meterNodes = null; }
+    $('vMeter').style.width = '0%';
+  }
+
+  /* ---------- stats ---------- */
+  function startStats(pc) {
+    stopStats();
+    lastBytes = 0; lastTs = 0;
+    statsTimer = setInterval(async () => {
+      if (role === 'host') {
+        const s = localStream && localStream.getVideoTracks()[0] && localStream.getVideoTracks()[0].getSettings();
+        if (s) { $('sRes').textContent = (s.width || '–') + '×' + (s.height || '–'); $('sFps').textContent = s.frameRate ? Math.round(s.frameRate) : '–'; }
+        let best = null;
+        viewers.forEach(v => { if (v.call && v.call.peerConnection) best = best || v.call.peerConnection; });
+        if (!best) return;
+        const rep = await best.getStats();
+        rep.forEach(r => {
+          if (r.type === 'outbound-rtp' && r.kind === 'video') {
+            if (lastTs) $('sBr').textContent = ((r.bytesSent - lastBytes) * 8 / ((r.timestamp - lastTs) / 1000) / 1e6).toFixed(1) + ' Mbps';
+            lastBytes = r.bytesSent; lastTs = r.timestamp;
+            if (r.encoderImplementation) $('sCodec').textContent = r.encoderImplementation;
+          }
+          if (r.type === 'candidate-pair' && r.nominated && r.currentRoundTripTime != null) $('sRtt').textContent = Math.round(r.currentRoundTripTime * 1000) + ' ms';
+        });
+        return;
+      }
+      if (!pc) return;
+      const rep = await pc.getStats();
+      const codecs = {};
+      rep.forEach(r => { if (r.type === 'codec') codecs[r.id] = r.mimeType; });
+      rep.forEach(r => {
+        if (r.type === 'inbound-rtp' && r.kind === 'video') {
+          if (r.frameWidth) $('sRes').textContent = r.frameWidth + '×' + r.frameHeight;
+          if (r.framesPerSecond != null) $('sFps').textContent = Math.round(r.framesPerSecond);
+          if (lastTs) $('sBr').textContent = ((r.bytesReceived - lastBytes) * 8 / ((r.timestamp - lastTs) / 1000) / 1e6).toFixed(1) + ' Mbps';
+          lastBytes = r.bytesReceived; lastTs = r.timestamp;
+          if (codecs[r.codecId]) $('sCodec').textContent = codecs[r.codecId].replace('video/', '');
+        }
+        if (r.type === 'candidate-pair' && r.nominated && r.currentRoundTripTime != null) $('sRtt').textContent = Math.round(r.currentRoundTripTime * 1000) + ' ms';
+      });
+    }, 1000);
+  }
+  function stopStats() {
+    clearInterval(statsTimer); statsTimer = null;
+    ['sRes', 'sFps', 'sBr', 'sCodec', 'sRtt'].forEach(i => $(i).textContent = '–');
+  }
+
+  /* ---------- chat ---------- */
+  function sendChat() {
+    const text = $('chatText').value.trim();
+    if (!text) return;
+    const name = role === 'host' ? 'Host' : ($('nick').value.trim() || 'Guest');
+    const payload = { t: 'chat', name, text };
+    if (role === 'host') viewers.forEach(v => v.conn.open && v.conn.send(payload));
+    else if (hostConn && hostConn.open) hostConn.send(payload);
+    else return;
+    chatLine('You', text);
+    $('chatText').value = '';
+  }
+
+  /* ---------- wiring ---------- */
+  $('startBtn').onclick = startHost;
+  $('stopBtn').onclick = stopHost;
+  $('joinBtn').onclick = joinRoom;
+  $('leaveBtn').onclick = () => leaveRoom();
+  $('vJoin').onclick = () => micStream ? leaveVoice() : joinVoice();
+  $('vMute').onclick = () => { micMuted = !micMuted; applyMic(); };
+  $('vMode').onchange = () => { pttDown = false; voiceUi(!!micStream); applyMic(); };
+  $('vVol').oninput = e => {
+    const v = e.target.value / 100;
+    if (monGain) monGain.gain.value = v;
+    voiceEl.volume = v;
+  };
+  const talk = on => { if ($('vMode').value === 'ptt') { pttDown = on; applyMic(); } };
+  $('vTalk').addEventListener('mousedown', () => talk(true));
+  $('vTalk').addEventListener('touchstart', e => { e.preventDefault(); talk(true); }, { passive: false });
+  ['mouseup', 'mouseleave', 'touchend', 'touchcancel'].forEach(ev => $('vTalk').addEventListener(ev, () => talk(false)));
+  const typing = () => /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
+  document.addEventListener('keydown', e => { if (e.key.toLowerCase() === 'v' && !e.repeat && !typing()) talk(true); });
+  document.addEventListener('keyup', e => { if (e.key.toLowerCase() === 'v') talk(false); });
+  $('chatSend').onclick = sendChat;
+  $('chatText').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
+  $('joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom(); });
+  $('copyLink').onclick = async () => {
+    const link = location.origin + location.pathname + '#' + $('roomCode').textContent;
+    try { await navigator.clipboard.writeText(link); $('copyLink').textContent = 'Copied ✓'; }
+    catch (e) { prompt('Copy this link:', link); }
+    setTimeout(() => $('copyLink').textContent = 'Copy invite link', 1800);
+  };
+  $('fsBtn').onclick = () => {
+    const st = $('stage');
+    if (document.fullscreenElement) document.exitFullscreen();
+    else (st.requestFullscreen || st.webkitRequestFullscreen).call(st);
+  };
+  overlay.addEventListener('click', () => { video.muted = false; video.play().then(() => { if (video.srcObject) setOverlay(''); }).catch(() => {}); });
+  video.addEventListener('dblclick', () => $('fsBtn').click());
+  window.addEventListener('beforeunload', () => { if (peer) try { peer.destroy(); } catch (e) {} });
+
+  // Auto-fill code from invite link (#CODE)
+  const h = location.hash.replace('#', '').trim();
+  if (h) { $('joinCode').value = h.toUpperCase(); $('joinCode').scrollIntoView({ block: 'center' }); }
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    $('startBtn').disabled = true;
+    msg($('hostMsg'), 'Screen sharing isn’t supported on this device. Use Chrome or Edge on a computer to host. Viewing works on any modern browser.', 'err');
+  }
+})();
+</script>
+</body>
+</html>
