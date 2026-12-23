@@ -55,6 +55,23 @@
   .meter{height:10px;background:#0f121a;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-top:8px}
   .meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .08s}
   button.talk.live{background:var(--ok);color:#06210f;border-color:var(--ok)}
+  #theater{position:relative}
+  #cams{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  #cams:empty{display:none}
+  .cam{position:relative;width:180px;aspect-ratio:4/3;background:#000;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .cam video{width:100%;height:100%;object-fit:cover;display:block}
+  .cam video.mirror{transform:scaleX(-1)}
+  .cam span{position:absolute;left:6px;bottom:5px;font-size:11px;background:rgba(0,0,0,.6);padding:1px 7px;border-radius:8px;max-width:90%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #theater.fs{background:#000;display:flex;align-items:center;justify-content:center}
+  #theater.fs .stage{width:100%;height:100%;aspect-ratio:auto;border:0;border-radius:0}
+  #theater.fs #cams{position:absolute;top:12px;right:12px;margin:0;flex-direction:column;flex-wrap:nowrap;z-index:6}
+  #theater.fs .cam{width:160px}
+  @media(max-width:600px){.cam{width:120px}}
+  #toasts{position:absolute;top:12px;left:12px;display:flex;flex-direction:column;gap:8px;z-index:10;pointer-events:none;max-width:min(360px,75%)}
+  .toast{pointer-events:auto;cursor:pointer;background:rgba(20,23,31,.93);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:10px;padding:8px 12px;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.45);animation:tin .22s ease-out;word-break:break-word;transition:opacity .25s,transform .25s}
+  .toast b{color:var(--accent-2)}
+  .toast.out{opacity:0;transform:translateY(-6px)}
+  @keyframes tin{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
 </style>
 </head>
 <body>
@@ -146,9 +163,13 @@
   </div>
 
   <section>
+    <div id="theater">
     <div class="stage" id="stage">
       <video id="video" playsinline autoplay></video>
       <div class="overlay" id="overlay"><div style="font-size:34px">🍿</div><div id="overlayText">Nothing playing yet</div></div>
+    </div>
+    <div id="cams"></div>
+    <div id="toasts" aria-live="polite"></div>
     </div>
     <div class="stats" id="stats">
       <span>Resolution <b id="sRes">–</b></span>
@@ -161,14 +182,21 @@
   </section>
 
   <section class="card">
-    <h2>Voice chat</h2>
-    <p class="h">Everyone who joins voice hears everyone else. Use headphones so the movie doesn’t leak into your mic.</p>
+    <h2>Voice &amp; video chat</h2>
+    <p class="h">Everyone who joins voice hears everyone else, and anyone can turn on their camera. Use headphones so the movie doesn’t leak into your mic. Cameras are relayed by the host, so keep camera quality low if the movie stutters.</p>
     <div class="voice">
       <div class="btns" style="margin:0">
         <button id="vJoin">Join voice</button>
         <button id="vMute" class="ghost" disabled>Mute</button>
         <button id="vTalk" class="ghost talk" hidden>Hold to talk (V)</button>
+        <button id="cCam" class="ghost">Start camera</button>
       </div>
+      <div class="f"><label for="cQual">Camera quality</label>
+        <select id="cQual">
+          <option value="low">Low (240p)</option>
+          <option value="mid" selected>Medium (360p)</option>
+          <option value="high">High (720p)</option>
+        </select></div>
       <div class="f"><label for="vMode">Mic mode</label>
         <select id="vMode"><option value="open">Open mic</option><option value="ptt">Push-to-talk (hold V)</option></select></div>
       <div class="f"><label for="vVol">Voice volume</label>
@@ -331,6 +359,7 @@
 
     peer.on('call', call => {
       const id = call.peer;
+      if (call.metadata && call.metadata.kind === 'cam') { handleCamCall(call); return; }
       const old = voiceCalls.get(id);
       if (old) { try { old.close(); } catch (e) {} }
       voiceCalls.set(id, call);
@@ -343,12 +372,13 @@
       conn.on('open', () => {
         viewers.set(conn.peer, { conn, call: null });
         callViewer(conn.peer);
+        camSources.forEach((_, oid) => { if (oid !== conn.peer) relayCamTo(oid, conn.peer); });
         updateViewerCount();
         conn.send({ t: 'chat', name: 'Host', text: 'Welcome! Enjoy the movie 🍿' });
       });
       conn.on('data', d => {
         if (d && d.t === 'chat') {
-          chatLine(d.name, d.text);
+          incoming(d.name, d.text);
           viewers.forEach(v => { if (v.conn !== conn && v.conn.open) v.conn.send(d); });
         }
       });
@@ -376,6 +406,7 @@
     if (!v) return;
     try { v.call && v.call.close(); } catch (e) {}
     removeVoice(id);
+    dropCam(id);
     viewers.delete(id);
     updateViewerCount();
   }
@@ -413,6 +444,14 @@
     role = 'viewer';
 
     peer.on('call', call => {
+      if (call.metadata && call.metadata.kind === 'cam') {
+        const key = call.metadata.owner || call.peer;
+        const nm = String(call.metadata.name || 'Guest').slice(0, 20);
+        call.answer();
+        call.on('stream', st => addTile(key, st, nm, false));
+        call.on('close', () => removeTile(key));
+        return;
+      }
       hostCall = call;
       call.answer();
       const pc = call.peerConnection;
@@ -440,7 +479,7 @@
       setStatus('Connected', true);
       setOverlay('Waiting for the host’s video…');
     });
-    hostConn.on('data', d => { if (d && d.t === 'chat') chatLine(d.name, d.text); });
+    hostConn.on('data', d => { if (d && d.t === 'chat') incoming(d.name, d.text); });
     hostConn.on('close', () => { msg($('joinMsg'), 'The host left the room.', 'err'); leaveRoom(true); });
   }
 
@@ -553,6 +592,7 @@
     msg($('vMsg'), '');
   }
   function teardownVoice() {
+    teardownCams();
     leaveVoice();
     Array.from(new Set([...voiceSrcs.keys(), ...voiceOuts.keys(), ...voiceCalls.keys()])).forEach(removeVoice);
     if (ctx) { try { ctx.close(); } catch (e) {} ctx = null; monGain = null; }
@@ -575,6 +615,167 @@
     cancelAnimationFrame(meterRaf);
     if (meterNodes) { try { meterNodes.src.disconnect(); } catch (e) {} meterNodes = null; }
     $('vMeter').style.width = '0%';
+  }
+
+  /* ---------- toasts ---------- */
+  function toast(name, text) {
+    const box = $('toasts');
+    const t = document.createElement('div'); t.className = 'toast';
+    const b = document.createElement('b'); b.textContent = name + ': ';
+    t.append(b, document.createTextNode(text.length > 140 ? text.slice(0, 140) + '…' : text));
+    const kill = () => { t.classList.add('out'); setTimeout(() => t.remove(), 260); };
+    t.onclick = kill;
+    box.appendChild(t);
+    while (box.children.length > 4) box.firstChild.remove();
+    setTimeout(kill, 6000);
+  }
+  function incoming(name, text) {
+    name = String(name || 'Guest').slice(0, 30); text = String(text || '').slice(0, 500);
+    chatLine(name, text);
+    toast(name, text);
+  }
+
+  /* ---------- camera / video chat ---------- */
+  // A participant sends their camera to the host; the host shows it and relays it to every other viewer.
+  const CAM_Q = {
+    low:  { w: 426,  h: 240, fps: 15, kbps: 250 },
+    mid:  { w: 640,  h: 360, fps: 24, kbps: 500 },
+    high: { w: 1280, h: 720, fps: 30, kbps: 1500 }
+  };
+  let camStream = null, myCamCall = null;
+  const camTiles = new Map();    // tile key -> element
+  const camSources = new Map();  // host: ownerId -> { stream, name, kbps }
+  const camRelays = new Map();   // host: ownerId -> Map(viewerId -> call)
+  const camCalls = new Map();    // host: ownerId -> incoming call
+
+  function addTile(key, stream, name, isSelf) {
+    const old = camTiles.get(key);
+    if (old && old.querySelector('video').srcObject === stream) return;
+    removeTile(key);
+    const d = document.createElement('div'); d.className = 'cam';
+    const v = document.createElement('video'); v.autoplay = true; v.playsInline = true; v.muted = true;
+    if (isSelf) v.classList.add('mirror');
+    v.srcObject = stream;
+    const l = document.createElement('span'); l.textContent = name;
+    d.append(v, l);
+    $('cams').appendChild(d);
+    camTiles.set(key, d);
+    v.play().catch(() => {});
+  }
+  function removeTile(key) {
+    const d = camTiles.get(key);
+    if (!d) return;
+    d.querySelector('video').srcObject = null;
+    d.remove(); camTiles.delete(key);
+  }
+
+  async function capSender(pc, kbps, fps) {
+    for (const snd of pc.getSenders()) {
+      if (!snd.track || snd.track.kind !== 'video') continue;
+      try {
+        const p = snd.getParameters();
+        if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+        p.encodings[0].maxBitrate = kbps * 1000;
+        p.encodings[0].maxFramerate = fps;
+        await snd.setParameters(p);
+      } catch (e) { console.warn('capSender', e); }
+    }
+  }
+
+  // host side
+  function handleCamCall(call) {
+    const id = call.peer, meta = call.metadata || {};
+    const name = String(meta.name || 'Guest').slice(0, 20);
+    const kbps = Math.min(Math.max(+meta.kbps || 500, 100), 1500);
+    const old = camCalls.get(id);
+    if (old) { camCalls.delete(id); try { old.close(); } catch (e) {} }
+    camCalls.set(id, call);
+    call.answer();
+    call.on('stream', st => {
+      camSources.set(id, { stream: st, name, kbps });
+      addTile(id, st, name, false);
+      relayCam(id);
+    });
+    call.on('close', () => { if (camCalls.get(id) === call) dropCam(id); });
+  }
+  function relayCam(ownerId) {
+    viewers.forEach((_, vid) => { if (vid !== ownerId) relayCamTo(ownerId, vid); });
+  }
+  function relayCamTo(ownerId, vid) {
+    const src = camSources.get(ownerId);
+    if (!src || !peer) return;
+    let map = camRelays.get(ownerId);
+    if (!map) { map = new Map(); camRelays.set(ownerId, map); }
+    if (map.has(vid)) return;
+    const call = peer.call(vid, src.stream, {
+      metadata: { kind: 'cam', owner: ownerId, name: src.name },
+      sdpTransform: sdp => tuneSdp(sdp, src.kbps)
+    });
+    map.set(vid, call);
+    call.peerConnection.addEventListener('connectionstatechange', () => {
+      if (call.peerConnection.connectionState === 'connected') capSender(call.peerConnection, src.kbps, 30);
+    });
+    call.on('close', () => { if (map.get(vid) === call) map.delete(vid); });
+  }
+  function dropCam(id) {
+    removeTile(id);
+    camSources.delete(id);
+    const m = camRelays.get(id);
+    if (m) { camRelays.delete(id); m.forEach(c => { try { c.close(); } catch (e) {} }); }
+    camRelays.forEach(mm => { const c = mm.get(id); if (c) { mm.delete(id); try { c.close(); } catch (e) {} } });
+    const c = camCalls.get(id);
+    if (c) { camCalls.delete(id); try { c.close(); } catch (e) {} }
+  }
+
+  function camUi(on) {
+    $('cCam').textContent = on ? 'Stop camera' : 'Start camera';
+    $('cQual').disabled = on;
+  }
+  function myName() { return role === 'host' ? 'Host' : ($('nick').value.trim() || 'Guest'); }
+
+  async function startCam() {
+    if (camStream) return;
+    if (!role || (role === 'viewer' && !(hostConn && hostConn.open))) {
+      msg($('vMsg'), 'Start sharing (host) or join a room (viewer) first.', 'err'); return;
+    }
+    const q = CAM_Q[$('cQual').value] || CAM_Q.mid;
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: q.fps, max: q.fps }, facingMode: 'user' },
+        audio: false
+      });
+    } catch (e) { msg($('vMsg'), 'Camera access was blocked or no camera was found.', 'err'); return; }
+    const vt = camStream.getVideoTracks()[0];
+    try { vt.contentHint = 'motion'; } catch (e) {}
+    vt.addEventListener('ended', stopCam);
+    addTile('self', camStream, 'You', true);
+    if (role === 'host') {
+      camSources.set('host', { stream: camStream, name: 'Host', kbps: q.kbps });
+      relayCam('host');
+    } else {
+      myCamCall = peer.call(hostPeerId, camStream, {
+        metadata: { kind: 'cam', name: myName(), kbps: q.kbps },
+        sdpTransform: sdp => tuneSdp(sdp, q.kbps)
+      });
+      const c = myCamCall;
+      c.peerConnection.addEventListener('connectionstatechange', () => {
+        if (c.peerConnection.connectionState === 'connected') capSender(c.peerConnection, q.kbps, q.fps);
+      });
+      c.on('close', () => { if (camStream && myCamCall === c) stopCam(); });
+    }
+    camUi(true);
+  }
+  function stopCam() {
+    if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+    removeTile('self');
+    if (myCamCall) { const c = myCamCall; myCamCall = null; try { c.close(); } catch (e) {} }
+    if (camSources.has('host')) dropCam('host');
+    camUi(false);
+  }
+  function teardownCams() {
+    stopCam();
+    Array.from(new Set([...camSources.keys(), ...camCalls.keys(), ...camRelays.keys()])).forEach(dropCam);
+    Array.from(camTiles.keys()).forEach(removeTile);
   }
 
   /* ---------- stats ---------- */
@@ -653,6 +854,10 @@
   const typing = () => /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
   document.addEventListener('keydown', e => { if (e.key.toLowerCase() === 'v' && !e.repeat && !typing()) talk(true); });
   document.addEventListener('keyup', e => { if (e.key.toLowerCase() === 'v') talk(false); });
+  $('cCam').onclick = () => camStream ? stopCam() : startCam();
+  ['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => {
+    $('theater').classList.toggle('fs', !!(document.fullscreenElement || document.webkitFullscreenElement));
+  }));
   $('chatSend').onclick = sendChat;
   $('chatText').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
   $('joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom(); });
@@ -663,7 +868,7 @@
     setTimeout(() => $('copyLink').textContent = 'Copy invite link', 1800);
   };
   $('fsBtn').onclick = () => {
-    const st = $('stage');
+    const st = $('theater');
     if (document.fullscreenElement) document.exitFullscreen();
     else (st.requestFullscreen || st.webkitRequestFullscreen).call(st);
   };
