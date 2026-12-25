@@ -568,7 +568,7 @@
       micStream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
       });
-    } catch (e) { msg($('vMsg'), 'Microphone access was blocked or no mic was found.', 'err'); return; }
+    } catch (e) { msg($('vMsg'), mediaErr(e, 'microphone'), 'err'); return; }
     ensureCtx();
     micMuted = false; pttDown = false;
     if (role === 'host') {
@@ -615,6 +615,17 @@
     cancelAnimationFrame(meterRaf);
     if (meterNodes) { try { meterNodes.src.disconnect(); } catch (e) {} meterNodes = null; }
     $('vMeter').style.width = '0%';
+  }
+
+  /* ---------- media permission errors ---------- */
+  function mediaErr(e, what) {
+    const n = (e && e.name) || '';
+    if (!window.isSecureContext) return 'This page is not on HTTPS, so the browser blocks the ' + what + '. Open the https:// link.';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'This browser view cannot use the ' + what + '. If you opened the link inside another app (WhatsApp, Telegram, Instagram…), open it in Chrome instead.';
+    if (n === 'NotAllowedError' || n === 'SecurityError') return 'Permission denied for the ' + what + '. Tap the icon left of the address bar → Permissions → allow it, then reload. Also check Android Settings → Apps → Chrome → Permissions.';
+    if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'No ' + what + ' was found on this device.';
+    if (n === 'NotReadableError' || n === 'AbortError') return 'The ' + what + ' is busy or blocked by another app. Close other apps that may be using it (video calls, screen recorders, floating chat bubbles) and try again.';
+    return 'Could not start the ' + what + ' (' + (n || 'unknown error') + ').';
   }
 
   /* ---------- toasts ---------- */
@@ -744,7 +755,7 @@
         video: { width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: q.fps, max: q.fps }, facingMode: 'user' },
         audio: false
       });
-    } catch (e) { msg($('vMsg'), 'Camera access was blocked or no camera was found.', 'err'); return; }
+    } catch (e) { msg($('vMsg'), mediaErr(e, 'camera'), 'err'); return; }
     const vt = camStream.getVideoTracks()[0];
     try { vt.contentHint = 'motion'; } catch (e) {}
     vt.addEventListener('ended', stopCam);
